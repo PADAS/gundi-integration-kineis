@@ -736,6 +736,50 @@ async def test_observations_carry_the_configured_subject_type(
     assert [o["subject_type"] for o in observations] == ["elephant", "elephant"]
 
 
+@pytest.mark.asyncio
+async def test_realtime_buffered_doppler_fix_gets_the_current_subject_type(
+    mocker, integration_with_id, authenticate_kineis_config
+):
+    from datetime import datetime, timezone
+
+    buffered = {
+        "source": "45020", "type": "tracking-device", "subject_type": "unassigned",
+        "recorded_at": "2026-05-17T01:55:00+00:00", "location": {"lat": -46.7, "lon": 168.3},
+        "location_type": "doppler", "additional": {"dopplerLocId": 11, "dopplerRevision": 0},
+    }
+    store = {"kineis_realtime_checkpoint": 100, "kineis_doppler_buffer": {"45020|11": buffered}}
+
+    async def fake_get_state(integration_id, action_id, source_id="no-source"):
+        return dict(store)
+
+    async def fake_set_state(integration_id, action_id, state, source_id="no-source"):
+        store.clear(); store.update(state)
+
+    state_mgr = MagicMock()
+    state_mgr.get_state = AsyncMock(side_effect=fake_get_state)
+    state_mgr.set_state = AsyncMock(side_effect=fake_set_state)
+    mocker.patch("app.actions.handlers.IntegrationStateManager", return_value=state_mgr)
+
+    mock_send = AsyncMock(return_value={})
+    mocker.patch("app.actions.handlers.fetch_telemetry", AsyncMock())
+    mocker.patch("app.actions.handlers.fetch_device_list", AsyncMock(return_value=[]))
+    mocker.patch("app.actions.handlers.send_observations_to_gundi", mock_send)
+    mocker.patch("app.actions.handlers.log_action_activity", AsyncMock())
+    mocker.patch("app.services.activity_logger.publish_event", AsyncMock())
+    mocker.patch("app.actions.handlers.get_auth_config", return_value=authenticate_kineis_config)
+    mocker.patch("app.actions.handlers.fetch_telemetry_realtime", AsyncMock(return_value=([], 101)))
+    mocker.patch("app.actions.handlers._utc_now",
+                 return_value=datetime(2026, 5, 17, 9, 0, 0, tzinfo=timezone.utc))
+    config = PullTelemetryConfiguration(use_realtime=True, doppler_settle_hours=6, subject_type="elephant")
+
+    result = await action_pull_telemetry(integration=integration_with_id, action_config=config)
+
+    assert result["observations_sent"] == 1
+    sent = mock_send.call_args[1]["observations"]
+    assert sent[0]["additional"]["dopplerLocId"] == 11
+    assert sent[0]["subject_type"] == "elephant"
+
+
 def test_type_description_defaults_to_the_portal_text():
     from app import settings
 
