@@ -700,3 +700,43 @@ async def test_realtime_emits_settled_and_buffers_unsettled_same_run(
     sent = mock_send.call_args[1]["observations"]
     assert sent[0]["additional"]["dopplerLocId"] == 11
     assert list(store["kineis_doppler_buffer"].keys()) == ["45020|99"]
+
+
+@pytest.mark.parametrize("config_class", [PullTelemetryConfiguration, BackfillTelemetryConfiguration])
+@pytest.mark.parametrize("configured, expected", [(None, "unassigned"), ("", "unassigned"), ("  elephant ", "elephant")])
+def test_subject_type_defaults_to_unassigned(config_class, configured, expected):
+    data = {"doppler_settle_hours": 0} if configured is None else {"doppler_settle_hours": 0, "subject_type": configured}
+
+    assert config_class.parse_obj(data).subject_type == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action, config", [
+    (action_pull_telemetry, PullTelemetryConfiguration(use_realtime=False, subject_type="elephant")),
+    (action_backfill_telemetry, BackfillTelemetryConfiguration(doppler_settle_hours=0, subject_type="elephant")),
+])
+async def test_observations_carry_the_configured_subject_type(
+    mocker, integration_with_id, authenticate_kineis_config, action, config
+):
+    sample_messages = [
+        {"deviceRef": "D1", "recordedAt": "2024-01-15T10:00:00.000Z", "gps": {"lat": -1.5, "lon": 30.2}},
+        {"deviceRef": "D2", "recordedAt": "2024-01-15T11:00:00.000Z", "gps": {"lat": -1.6, "lon": 30.3}},
+    ]
+    mock_send = AsyncMock(return_value={})
+    mocker.patch("app.actions.handlers.fetch_telemetry", AsyncMock(return_value=sample_messages))
+    mocker.patch("app.actions.handlers.fetch_device_list", AsyncMock(return_value=[]))
+    mocker.patch("app.actions.handlers.send_observations_to_gundi", mock_send)
+    mocker.patch("app.actions.handlers.log_action_activity", AsyncMock())
+    mocker.patch("app.services.activity_logger.publish_event", AsyncMock())
+    mocker.patch("app.actions.handlers.get_auth_config", return_value=authenticate_kineis_config)
+
+    await action(integration=integration_with_id, action_config=config)
+
+    observations = mock_send.call_args[1]["observations"]
+    assert [o["subject_type"] for o in observations] == ["elephant", "elephant"]
+
+
+def test_type_description_defaults_to_the_portal_text():
+    from app import settings
+
+    assert settings.INTEGRATION_TYPE_DESCRIPTION == "Animal locations from Kineis nanosatellite tags."

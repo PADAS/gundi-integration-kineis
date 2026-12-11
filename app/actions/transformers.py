@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from enum import Enum
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.actions.configurations import DEFAULT_SUBJECT_TYPE
 from app.datasource.kineis import classify_doppler_confidence, is_zero_zero
 
 logger = logging.getLogger(__name__)
@@ -90,6 +91,7 @@ def _normalize_recorded_at(value: Any) -> Optional[str]:
 def telemetry_to_observation(
     message: Dict[str, Any],
     device_uid_to_customer_name: Optional[Dict[int, str]] = None,
+    subject_type: str = DEFAULT_SUBJECT_TYPE,
 ) -> Optional[Dict[str, Any]]:
     """
     Map a single Kineis telemetry message to a Gundi observation.
@@ -175,7 +177,7 @@ def telemetry_to_observation(
         "source": source,
         "source_name": source_name,
         "type": GUNDI_OBSERVATION_TYPE,
-        "subject_type": "unassigned",
+        "subject_type": subject_type,
         "recorded_at": recorded_at,
         "location": {"lat": lat_f, "lon": lon_f},
         "location_type": location_type.value,
@@ -297,6 +299,7 @@ class TransformResult:
 def telemetry_batch_to_observations_detailed(
     messages: List[Dict[str, Any]],
     device_uid_to_customer_name: Optional[Dict[int, str]] = None,
+    subject_type: str = DEFAULT_SUBJECT_TYPE,
 ) -> TransformResult:
     """
     Map a list of telemetry messages to observations with detailed skip tracking.
@@ -335,7 +338,9 @@ def telemetry_batch_to_observations_detailed(
             result.devices_without_location.add(str(msg.get("deviceRef")))
             continue
 
-        obs = telemetry_to_observation(msg, device_uid_to_customer_name=device_uid_to_customer_name)
+        obs = telemetry_to_observation(
+            msg, device_uid_to_customer_name=device_uid_to_customer_name, subject_type=subject_type
+        )
         if obs:
             result.observations.append(obs)
             loc_type = obs.get("location_type", "unknown")
