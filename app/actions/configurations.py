@@ -13,6 +13,26 @@ from app.services.utils import FieldWithUIOptions, GlobalUISchemaOptions, UIOpti
 # by at least the settle window.
 BACKFILL_INTERVAL_HOURS = 24
 
+# The subject type Kineis observations have always carried.
+DEFAULT_SUBJECT_TYPE = "unassigned"
+
+
+def _subject_type_field():
+    return pydantic.Field(
+        DEFAULT_SUBJECT_TYPE,
+        title="Subject type",
+        description=(
+            "The EarthRanger subject type given to animals seen for the first time, for example elephant "
+            "or cape_vulture. Defaults to unassigned. Animals already in EarthRanger keep their type."
+        ),
+    )
+
+
+def _blank_subject_type_is_the_default(value):
+    if isinstance(value, str):
+        value = value.strip()
+    return value or DEFAULT_SUBJECT_TYPE
+
 
 class AuthenticateKineisConfig(AuthActionConfiguration, ExecutableActionMixin):
     """Configuration for the Kineis auth action (portal credential verification)."""
@@ -114,6 +134,10 @@ class PullTelemetryConfiguration(PullActionConfiguration):
             widget="range",  # slider
         ),
     )
+    subject_type: str = _subject_type_field()
+    _subject_type_default = pydantic.validator("subject_type", pre=True, allow_reuse=True)(
+        _blank_subject_type_is_the_default
+    )
 
     @root_validator
     def device_filter_single(cls, values):
@@ -132,6 +156,7 @@ class PullTelemetryConfiguration(PullActionConfiguration):
             "page_size",
             "use_realtime",
             "doppler_settle_hours",
+            "subject_type",
             "device_refs",
             "device_uids",
             "retrieve_metadata",
@@ -170,6 +195,10 @@ class BackfillTelemetryConfiguration(PullActionConfiguration):
         title="Doppler settle hours",
         description="Hold Doppler locations until they are at least this many hours old, so CLS revisions finalize before sending. 0 disables holding (collapse still applies within a batch). Held fixes are intentionally suppressed until older than this window and emitted by a later run; on realtime pulls re-emission relies on the daily backfill action, so enable backfill_telemetry when this is > 0 or held fixes are never sent. The doppler_held_unsettled stat counts currently-held fixes and is expected, not a failure.",
         ui_options=UIOptions(widget="range"),
+    )
+    subject_type: str = _subject_type_field()
+    _subject_type_default = pydantic.validator("subject_type", pre=True, allow_reuse=True)(
+        _blank_subject_type_is_the_default
     )
     device_refs: Optional[List[str]] = FieldWithUIOptions(
         default=None,
@@ -225,6 +254,7 @@ class BackfillTelemetryConfiguration(PullActionConfiguration):
             "lookback_hours",
             "page_size",
             "doppler_settle_hours",
+            "subject_type",
             "device_refs",
             "device_uids",
             "retrieve_metadata",

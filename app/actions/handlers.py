@@ -173,10 +173,14 @@ async def action_pull_telemetry(integration, action_config: PullTelemetryConfigu
     transform_result = telemetry_batch_to_observations_detailed(
         messages,
         device_uid_to_customer_name=device_uid_to_customer_name,
+        subject_type=action_config.subject_type,
     )
     settle = timedelta(hours=action_config.doppler_settle_hours)
     doppler_summary: Dict = {}
     if use_realtime:
+        if action_config.subject_type:
+            for buffered in doppler_buffer.values():
+                buffered["subject_type"] = action_config.subject_type
         observations, doppler_buffer, buf_stats = reconcile_doppler_buffer(
             doppler_buffer, transform_result.observations, settle, _utc_now(),
         )
@@ -340,6 +344,7 @@ async def action_backfill_telemetry(integration, action_config: BackfillTelemetr
     transform_result = telemetry_batch_to_observations_detailed(
         messages,
         device_uid_to_customer_name=device_uid_to_customer_name,
+        subject_type=action_config.subject_type,
     )
     observations, dedup_stats = collapse_doppler_revisions(
         transform_result.observations,
